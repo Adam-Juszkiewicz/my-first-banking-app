@@ -138,15 +138,36 @@
     [JSInvokable]
     public async Task OnPlaidSuccess(string publicToken)
     {
-        isLinkLoading = false;
+        try
+        {
+            statusMessage = "Exchanging public token...";
+            statusClass = "alert-info";
 
-        statusMessage =
-            "Bank authorization successful! Public token received.";
+            await InvokeAsync(StateHasChanged);
 
-        statusClass = "alert-success";
+            var tokenResponse = await PlaidService
+                .ExchangePublicTokenAsync(publicToken);
 
-        await InvokeAsync(StateHasChanged);
+            statusMessage =
+                "Bank authorization and access token exchange successful!";
+
+            statusClass = "alert-success";
+        }
+        catch (Exception)
+        {
+            statusMessage =
+                "Bank authorization succeeded, but token exchange failed.";
+
+            statusClass = "alert-danger";
+        }
+        finally
+        {
+            isLinkLoading = false;
+
+            await InvokeAsync(StateHasChanged);
+        }
     }
+
 
     [JSInvokable]
     public async Task OnPlaidExit()

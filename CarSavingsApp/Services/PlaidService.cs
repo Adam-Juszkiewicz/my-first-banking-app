@@ -75,4 +75,34 @@ public class PlaidService
 
         return result;
     }
+    public async Task<PlaidTokenResponse> ExchangePublicTokenAsync(
+    string publicToken)
+    {
+        var request = new
+        {
+            client_id = _settings.ClientId,
+            secret = _settings.Secret,
+            public_token = publicToken
+        };
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/item/public_token/exchange",
+            request);
+
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content
+            .ReadFromJsonAsync<PlaidTokenResponse>();
+
+        if (result == null ||
+            string.IsNullOrWhiteSpace(result.AccessToken) ||
+            string.IsNullOrWhiteSpace(result.ItemId))
+        {
+            throw new InvalidOperationException(
+                "Plaid did not return a valid access token or item ID.");
+        }
+
+        return result;
+    }
+
 }
