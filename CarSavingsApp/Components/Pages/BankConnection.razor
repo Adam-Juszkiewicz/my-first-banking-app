@@ -2,26 +2,43 @@
 
 @using CarSavingsApp.Services
 @using Microsoft.AspNetCore.Authorization
+@using Microsoft.AspNetCore.Components.Authorization
+@using Microsoft.JSInterop
+@using System.Security.Claims
 
 @attribute [Authorize]
+@implements IDisposable
+
 @inject PlaidService PlaidService
+@inject IJSRuntime JS
+@inject AuthenticationStateProvider AuthenticationStateProvider
 
 <PageTitle>Bank Connection</PageTitle>
 
 <h1>Bank Connection</h1>
 
-<p>Test your connection to the Plaid banking API.</p>
+<p>Connect and manage your bank accounts.</p>
 
 <div class="card p-4">
     <h4>Plaid Sandbox</h4>
 
     <p>Environment: Sandbox (Test Mode)</p>
 
-    <button class="btn btn-primary"
-            @onclick="TestConnection"
-            disabled="@isLoading">
-        @(isLoading ? "Connecting..." : "Test Connection")
-    </button>
+    <div class="d-flex gap-2 flex-wrap">
+
+        <button class="btn btn-outline-primary"
+                @onclick="TestConnection"
+                disabled="@(isLoading || isLinkLoading)">
+            @(isLoading ? "Connecting..." : "Test Connection")
+        </button>
+
+        <button class="btn btn-primary"
+                @onclick="ConnectBankAccount"
+                disabled="@(isLoading || isLinkLoading)">
+            @(isLinkLoading ? "Connecting..." : "Connect Bank Account")
+        </button>
+
+    </div>
 
     @if (!string.IsNullOrEmpty(statusMessage))
     {
@@ -33,8 +50,12 @@
 
 @code {
     private bool isLoading;
+    private bool isLinkLoading;
+
     private string statusMessage = string.Empty;
     private string statusClass = string.Empty;
+
+    private DotNetObjectReference<BankConnection>? dotNetHelper;
 
     private async Task TestConnection()
     {
@@ -72,5 +93,74 @@
         {
             isLoading = false;
         }
+    }
+
+    private async Task ConnectBankAccount()
+    {
+        isLinkLoading = true;
+        statusMessage = string.Empty;
+
+        try
+        {
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var userId = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                throw new InvalidOperationException(
+                    "Unable to identify the current user.");
+            }
+
+            var linkResponse = await PlaidService
+                .CreateLinkTokenAsync(userId);
+
+            dotNetHelper ??=
+                DotNetObjectReference.Create(this);
+
+            await JS.InvokeVoidAsync(
+                "plaidIntegration.openLink",
+                linkResponse.LinkToken,
+                dotNetHelper);
+        }
+        catch (Exception)
+        {
+            statusMessage =
+                "Unable to open Plaid Link.";
+
+            statusClass = "alert-danger";
+            isLinkLoading = false;
+        }
+    }
+
+    [JSInvokable]
+    public async Task OnPlaidSuccess(string publicToken)
+    {
+        isLinkLoading = false;
+
+        statusMessage =
+            "Bank authorization successful! Public token received.";
+
+        statusClass = "alert-success";
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    [JSInvokable]
+    public async Task OnPlaidExit()
+    {
+        isLinkLoading = false;
+
+        statusMessage = "Plaid Link was closed.";
+        statusClass = "alert-info";
+
+        await InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        dotNetHelper?.Dispose();
     }
 }

@@ -34,4 +34,45 @@ public class PlaidService
 
         return response.IsSuccessStatusCode;
     }
+
+    public async Task<PlaidLinkResponse> CreateLinkTokenAsync(
+        string userId)
+    {
+        var request = new
+        {
+            client_id = _settings.ClientId,
+            secret = _settings.Secret,
+
+            client_name = "CarSavingsApp",
+
+            user = new
+            {
+                client_user_id = userId
+            },
+
+            products = new[] { "transactions" },
+
+            country_codes = new[] { "CA" },
+
+            language = "en"
+        };
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/link/token/create",
+            request);
+
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content
+            .ReadFromJsonAsync<PlaidLinkResponse>();
+
+        if (result == null ||
+            string.IsNullOrWhiteSpace(result.LinkToken))
+        {
+            throw new InvalidOperationException(
+                "Plaid did not return a valid link token.");
+        }
+
+        return result;
+    }
 }
