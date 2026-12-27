@@ -473,3 +473,6 @@ PlaidResponses/
 # ASP.NET Core Data Protection keys
 DataProtection-Keys/
 
+# Local Visual Studio service configuration
+serviceDependencies.local.json
+serviceDependencies.local.json.user
