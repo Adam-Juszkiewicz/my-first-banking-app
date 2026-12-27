@@ -1,0 +1,76 @@
+﻿@page "/bank-connection"
+
+@using CarSavingsApp.Services
+@using Microsoft.AspNetCore.Authorization
+
+@attribute [Authorize]
+@inject PlaidService PlaidService
+
+<PageTitle>Bank Connection</PageTitle>
+
+<h1>Bank Connection</h1>
+
+<p>Test your connection to the Plaid banking API.</p>
+
+<div class="card p-4">
+    <h4>Plaid Sandbox</h4>
+
+    <p>Environment: Sandbox (Test Mode)</p>
+
+    <button class="btn btn-primary"
+            @onclick="TestConnection"
+            disabled="@isLoading">
+        @(isLoading ? "Connecting..." : "Test Connection")
+    </button>
+
+    @if (!string.IsNullOrEmpty(statusMessage))
+    {
+        <div class="alert @statusClass mt-3">
+            @statusMessage
+        </div>
+    }
+</div>
+
+@code {
+    private bool isLoading;
+    private string statusMessage = string.Empty;
+    private string statusClass = string.Empty;
+
+    private async Task TestConnection()
+    {
+        isLoading = true;
+        statusMessage = string.Empty;
+
+        try
+        {
+            bool success =
+                await PlaidService.TestConnectionAsync();
+
+            if (success)
+            {
+                statusMessage =
+                    "Successfully connected to Plaid Sandbox!";
+
+                statusClass = "alert-success";
+            }
+            else
+            {
+                statusMessage =
+                    "Connection failed. Check your Plaid configuration.";
+
+                statusClass = "alert-danger";
+            }
+        }
+        catch (Exception)
+        {
+            statusMessage =
+                "Unable to complete the connection request.";
+
+            statusClass = "alert-danger";
+        }
+        finally
+        {
+            isLoading = false;
+        }
+    }
+}

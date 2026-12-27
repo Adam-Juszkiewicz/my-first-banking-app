@@ -4,8 +4,23 @@ using CarSavingsApp.Data;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using CarSavingsApp.Models;
+using CarSavingsApp.Services;
 
 var builder = WebApplication.CreateBuilder(args);
+
+// Configure Plaid API settings
+builder.Services.Configure<PlaidSettings>(
+    builder.Configuration.GetSection("Plaid"));
+
+// Register Plaid HTTP client
+builder.Services.AddHttpClient<PlaidService>(client =>
+{
+    client.BaseAddress = new Uri(
+        builder.Configuration["Plaid:BaseUrl"]
+        ?? "https://sandbox.plaid.com");
+});
+
 
 // Add services to the container.
 builder.Services.AddRazorComponents()
