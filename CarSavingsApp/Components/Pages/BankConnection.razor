@@ -101,7 +101,7 @@
                     }
                 </div>
 
-                <div class="mt-3">
+                <div class="mt-3 d-flex gap-2 flex-wrap">
 
                     <button class="btn btn-outline-primary btn-sm"
                             disabled="@(verifyingConnectionId.HasValue
@@ -114,7 +114,39 @@
 
                     </button>
 
+                    <button class="btn btn-primary btn-sm"
+                            disabled="@(loadingAccountsConnectionId.HasValue
+                            || refreshingBalancesConnectionId.HasValue
+                            || !connection.IsActive)"
+                            @onclick="() => ToggleAccountsAsync(connection.Id)">
+
+                        @(loadingAccountsConnectionId == connection.Id
+                            ? "Loading Accounts..."
+                            : accountsByConnection.ContainsKey(connection.Id)
+                                ? "Hide Accounts"
+                                : "View Accounts")
+
+                    </button>
+
+                    @if (accountsByConnection.ContainsKey(connection.Id))
+                    {
+                        <button class="btn btn-outline-success btn-sm"
+                                disabled="@(refreshingBalancesConnectionId.HasValue
+                                    || loadingAccountsConnectionId.HasValue
+                                    || !connection.IsActive)"
+                                @onclick="() => RefreshBalancesAsync(connection.Id)">
+
+                            @(refreshingBalancesConnectionId == connection.Id
+                                ? "Refreshing..."
+                                : "Refresh Balances")
+
+                        </button>
+                    }
+
+
+
                 </div>
+
 
                 @if (connectionVerificationResults.TryGetValue(
                     connection.Id, out var verified))
@@ -132,6 +164,97 @@
                         </div>
                     }
                 }
+                @if (accountLoadErrors.TryGetValue(
+    connection.Id, out var accountError))
+                {
+                    <div class="alert alert-danger mt-3 mb-0">
+                        @accountError
+                    </div>
+                }
+
+                @if (accountsByConnection.TryGetValue(
+                    connection.Id, out var accounts))
+                {
+                    <div class="mt-4">
+
+                        <h5>Accounts (@accounts.Count)</h5>
+                        @if (balanceRefreshTimes.TryGetValue(connection.Id, out var refreshTime))
+                        {
+                            <p class="text-muted small">
+                                Last successful refresh:
+                                @refreshTime.ToLocalTime().ToString(
+                                    "yyyy-MM-dd HH:mm:ss")
+                            </p>
+                        }
+
+                        @if (balanceRefreshErrors.TryGetValue(
+                            connection.Id, out var refreshError))
+                        {
+                            <div class="alert alert-warning">
+                                @refreshError
+                            </div>
+                        }
+
+
+                        @if (accounts.Count == 0)
+                        {
+                            <p>No accounts were returned.</p>
+                        }
+                        else
+                        {
+                            @foreach (var account in accounts)
+                            {
+                                <div class="border rounded p-3 mb-2">
+
+                                    <h6>@account.Name</h6>
+
+                                    @if (!string.IsNullOrWhiteSpace(
+                                        account.Mask))
+                                    {
+                                        <p class="text-muted mb-1">
+                                            Account ending: @account.Mask
+                                        </p>
+                                    }
+
+                                    <p class="mb-2">
+                                        Type: @account.Type
+                                        / @account.Subtype
+                                    </p>
+
+                                    <p class="mb-1">
+                                        <strong>Current balance:</strong>
+                                        @FormatBalance(
+                                            account.Balances.Current,
+                                            account.Balances.IsoCurrencyCode
+                                            ?? account.Balances.UnofficialCurrencyCode)
+                                    </p>
+
+                                    <p class="mb-1">
+                                        <strong>Available:</strong>
+                                        @FormatBalance(
+                                            account.Balances.Available,
+                                            account.Balances.IsoCurrencyCode
+                                            ?? account.Balances.UnofficialCurrencyCode)
+                                    </p>
+
+                                    @if (account.Balances.Limit.HasValue)
+                                    {
+                                        <p class="mb-0">
+                                            <strong>Credit limit:</strong>
+                                            @FormatBalance(
+                                                account.Balances.Limit,
+                                                account.Balances.IsoCurrencyCode
+                                                ?? account.Balances.UnofficialCurrencyCode)
+                                        </p>
+                                    }
+
+                                </div>
+                            }
+                        }
+
+                    </div>
+                }
+
 
             </div>
         }
@@ -159,6 +282,23 @@
 
     private Dictionary<int, bool> connectionVerificationResults
         = new();
+
+    private int? loadingAccountsConnectionId;
+
+    private int? refreshingBalancesConnectionId;
+
+    private Dictionary<int, DateTimeOffset>
+        balanceRefreshTimes = new();
+
+    private Dictionary<int, string>
+        balanceRefreshErrors = new();
+
+
+    private Dictionary<int, List<PlaidAccount>>
+        accountsByConnection = new();
+
+    private Dictionary<int, string>
+        accountLoadErrors = new();
 
 
 
@@ -407,6 +547,139 @@
         }
     }
 
+
+    private async Task LoadAccountsAsync(int connectionId)
+    {
+        if (loadingAccountsConnectionId.HasValue)
+        {
+            return;
+        }
+
+        loadingAccountsConnectionId = connectionId;
+
+        accountLoadErrors.Remove(connectionId);
+        accountsByConnection.Remove(connectionId);
+
+        try
+        {
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var userId = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (authState.User.Identity?.IsAuthenticated != true ||
+                string.IsNullOrWhiteSpace(userId))
+            {
+                throw new InvalidOperationException(
+                    "Unable to identify the current user.");
+            }
+
+            var accessToken = await BankConnectionService
+                .GetAccessTokenAsync(userId, connectionId);
+
+            var response = await PlaidService
+                .GetAccountsAsync(accessToken);
+
+            accountsByConnection[connectionId] =
+                response.Accounts;
+        }
+        catch (Exception)
+        {
+            accountLoadErrors[connectionId] =
+                "Unable to retrieve bank accounts.";
+        }
+        finally
+        {
+            loadingAccountsConnectionId = null;
+        }
+    }
+
+    private static string FormatBalance(
+    decimal? balance,
+    string? currencyCode)
+    {
+        if (!balance.HasValue)
+        {
+            return "Unavailable";
+        }
+
+        return $"{balance.Value:N2} {currencyCode}".Trim();
+    }
+
+    private async Task ToggleAccountsAsync(int connectionId)
+    {
+        if (loadingAccountsConnectionId.HasValue ||
+            refreshingBalancesConnectionId.HasValue)
+        {
+            return;
+        }
+
+        if (accountsByConnection.ContainsKey(connectionId))
+        {
+            accountsByConnection.Remove(connectionId);
+            accountLoadErrors.Remove(connectionId);
+            balanceRefreshTimes.Remove(connectionId);
+            balanceRefreshErrors.Remove(connectionId);
+
+            return;
+        }
+
+        await LoadAccountsAsync(connectionId);
+    }
+
+
+
+    private async Task RefreshBalancesAsync(int connectionId)
+    {
+        if (refreshingBalancesConnectionId.HasValue ||
+            loadingAccountsConnectionId.HasValue ||
+            !accountsByConnection.ContainsKey(connectionId))
+        {
+            return;
+        }
+
+        refreshingBalancesConnectionId = connectionId;
+
+        balanceRefreshErrors.Remove(connectionId);
+
+        try
+        {
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var userId = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (authState.User.Identity?.IsAuthenticated != true ||
+                string.IsNullOrWhiteSpace(userId))
+            {
+                throw new InvalidOperationException(
+                    "Unable to identify the current user.");
+            }
+
+            var accessToken = await BankConnectionService
+                .GetAccessTokenAsync(userId, connectionId);
+
+            var response = await PlaidService
+                .GetBalancesAsync(accessToken);
+
+            accountsByConnection[connectionId] =
+                response.Accounts;
+
+            balanceRefreshTimes[connectionId] =
+                DateTimeOffset.UtcNow;
+        }
+        catch (Exception)
+        {
+            balanceRefreshErrors[connectionId] =
+                "Unable to refresh balances. Previous balances are still displayed.";
+        }
+        finally
+        {
+            refreshingBalancesConnectionId = null;
+        }
+    }
 
 
 

@@ -122,6 +122,67 @@ public class PlaidService
 
         return response.IsSuccessStatusCode;
     }
+    public async Task<PlaidAccountsResponse> GetAccountsAsync(
+    string accessToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+
+        var request = new
+        {
+            client_id = _settings.ClientId,
+            secret = _settings.Secret,
+            access_token = accessToken
+        };
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/accounts/get",
+            request);
+
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content
+            .ReadFromJsonAsync<PlaidAccountsResponse>();
+
+        if (result == null)
+        {
+            throw new InvalidOperationException(
+                "Plaid did not return a valid accounts response.");
+        }
+
+        return result;
+    }
+
+
+    public async Task<PlaidAccountsResponse> GetBalancesAsync(
+    string accessToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+
+        var request = new
+        {
+            client_id = _settings.ClientId,
+            secret = _settings.Secret,
+            access_token = accessToken
+        };
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/accounts/balance/get",
+            request);
+
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content
+            .ReadFromJsonAsync<PlaidAccountsResponse>();
+
+        if (result == null)
+        {
+            throw new InvalidOperationException(
+                "Plaid did not return a valid balance response.");
+        }
+
+        return result;
+    }
+
 
 
 }
