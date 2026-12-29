@@ -31,4 +31,4 @@ SELECT
     CreatedAt,
     IsActive
 FROM dbo.BankConnections
-ORDER BY Id;
+ORDER BY Id DESC;

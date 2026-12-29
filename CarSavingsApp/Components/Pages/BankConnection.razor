@@ -449,10 +449,19 @@
 
             await InvokeAsync(StateHasChanged);
 
-            await BankConnectionService.SaveBankConnectionAsync(
-                userId,
-                tokenResponse.ItemId,
-                tokenResponse.AccessToken);
+            var connectionId = await BankConnectionService
+    .SaveBankConnectionAsync(
+        userId,
+        tokenResponse.ItemId,
+        tokenResponse.AccessToken);
+
+
+            statusMessage =
+    "Bank connection saved. Retrieving institution name...";
+
+            await InvokeAsync(StateHasChanged);
+
+            await RetrieveInstitutionNameAsync(connectionId);
             await LoadBankConnectionsAsync();
 
             statusMessage =
