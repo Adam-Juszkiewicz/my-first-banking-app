@@ -113,6 +113,44 @@ public class BankConnectionService
         return _tokenEncryptionService.Decrypt(encryptedToken);
     }
 
+
+    public async Task UpdateInstitutionNameAsync(
+    string userId,
+    int connectionId,
+    string institutionName)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        ArgumentException.ThrowIfNullOrWhiteSpace(institutionName);
+
+        institutionName = institutionName.Trim();
+
+        if (institutionName.Length > 200)
+        {
+            throw new ArgumentException(
+                "Institution name exceeds the maximum length.");
+        }
+
+        await using var dbContext =
+            await _dbContextFactory.CreateDbContextAsync();
+
+        var connection = await dbContext.BankConnections
+            .SingleOrDefaultAsync(b =>
+                b.Id == connectionId &&
+                b.UserId == userId &&
+                b.IsActive);
+
+        if (connection is null)
+        {
+            throw new InvalidOperationException(
+                "Active bank connection not found.");
+        }
+
+        connection.InstitutionName = institutionName;
+
+        await dbContext.SaveChangesAsync();
+    }
+
+
     // enter new stuff here
 
 

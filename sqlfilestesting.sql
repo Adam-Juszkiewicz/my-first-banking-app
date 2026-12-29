@@ -21,3 +21,14 @@ SELECT
     COUNT(DISTINCT ItemId) AS UniqueItems,
     COUNT(DISTINCT EncryptedAccessToken) AS UniqueProtectedTokens
 FROM dbo.BankConnections;
+
+
+USE [aspnet-CarSavingsApp-8db53f58-195c-46eb-bf59-373e41fd2df7];
+
+SELECT
+    Id,
+    InstitutionName,
+    CreatedAt,
+    IsActive
+FROM dbo.BankConnections
+ORDER BY Id;

@@ -183,6 +183,71 @@ public class PlaidService
         return result;
     }
 
+    public async Task<PlaidItemResponse> GetItemAsync(
+    string accessToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+
+        var request = new
+        {
+            client_id = _settings.ClientId,
+            secret = _settings.Secret,
+            access_token = accessToken
+        };
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/item/get",
+            request);
+
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content
+            .ReadFromJsonAsync<PlaidItemResponse>();
+
+        if (result == null ||
+            string.IsNullOrWhiteSpace(result.Item?.ItemId))
+        {
+            throw new InvalidOperationException(
+                "Plaid did not return a valid item.");
+        }
+
+        return result;
+    }
+
+    public async Task<PlaidInstitutionResponse>
+    GetInstitutionAsync(string institutionId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(institutionId);
+
+        var request = new
+        {
+            client_id = _settings.ClientId,
+            secret = _settings.Secret,
+            institution_id = institutionId,
+            country_codes = new[] { "CA" }
+        };
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/institutions/get_by_id",
+            request);
+
+        response.EnsureSuccessStatusCode();
+
+        var result = await response.Content
+            .ReadFromJsonAsync<PlaidInstitutionResponse>();
+
+        if (result == null ||
+            string.IsNullOrWhiteSpace(result.Institution?.Name))
+        {
+            throw new InvalidOperationException(
+                "Plaid did not return a valid institution.");
+        }
+
+        return result;
+    }
+
+
+
 
 
 }

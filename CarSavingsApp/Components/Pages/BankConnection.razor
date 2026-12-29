@@ -76,9 +76,11 @@
             <div class="card p-3 mb-3">
 
                 <h5>
-                    @(connection.InstitutionName
-                        ?? $"Bank Connection #{connection.Id}")
+                    @(string.IsNullOrWhiteSpace(connection.InstitutionName)
+                        ? $"Bank Connection #{connection.Id}"
+                        : connection.InstitutionName)
                 </h5>
+
 
                 <p class="mb-2">
                     Connected:
@@ -113,6 +115,17 @@
                             : "Verify Connection")
 
                     </button>
+                    <button class="btn btn-outline-secondary btn-sm"
+                            disabled="@(retrievingInstitutionConnectionId.HasValue
+                            || !connection.IsActive)"
+                            @onclick="() => RetrieveInstitutionNameAsync(connection.Id)">
+
+                        @(retrievingInstitutionConnectionId == connection.Id
+                            ? "Retrieving Name..."
+                            : "Retrieve Bank Name")
+
+                    </button>
+
 
                     <button class="btn btn-primary btn-sm"
                             disabled="@(loadingAccountsConnectionId.HasValue
@@ -164,6 +177,14 @@
                         </div>
                     }
                 }
+                @if (institutionMessages.TryGetValue(
+    connection.Id, out var institutionMessage))
+                {
+                    <div class="alert @institutionMessageClasses[connection.Id] mt-3 mb-0">
+                        @institutionMessage
+                    </div>
+                }
+
                 @if (accountLoadErrors.TryGetValue(
     connection.Id, out var accountError))
                 {
@@ -286,6 +307,15 @@
     private int? loadingAccountsConnectionId;
 
     private int? refreshingBalancesConnectionId;
+
+    private int? retrievingInstitutionConnectionId;
+
+    private Dictionary<int, string>
+        institutionMessages = new();
+
+    private Dictionary<int, string>
+        institutionMessageClasses = new();
+
 
     private Dictionary<int, DateTimeOffset>
         balanceRefreshTimes = new();
@@ -681,6 +711,87 @@
         }
     }
 
+    private async Task RetrieveInstitutionNameAsync(
+    int connectionId)
+    {
+        if (retrievingInstitutionConnectionId.HasValue)
+        {
+            return;
+        }
+
+        retrievingInstitutionConnectionId = connectionId;
+
+        institutionMessages.Remove(connectionId);
+        institutionMessageClasses.Remove(connectionId);
+
+        try
+        {
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var userId = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (authState.User.Identity?.IsAuthenticated != true ||
+                string.IsNullOrWhiteSpace(userId))
+            {
+                throw new InvalidOperationException(
+                    "Unable to identify the current user.");
+            }
+
+            var accessToken = await BankConnectionService
+                .GetAccessTokenAsync(userId, connectionId);
+
+            var itemResponse = await PlaidService
+                .GetItemAsync(accessToken);
+
+            var institutionId =
+                itemResponse.Item.InstitutionId;
+
+            if (string.IsNullOrWhiteSpace(institutionId))
+            {
+                institutionMessages[connectionId] =
+                    "No institution ID was returned by Plaid.";
+
+                institutionMessageClasses[connectionId] =
+                    "alert-warning";
+
+                return;
+            }
+
+            var institutionResponse = await PlaidService
+                .GetInstitutionAsync(institutionId);
+
+            var institutionName =
+                institutionResponse.Institution.Name;
+
+            await BankConnectionService
+                .UpdateInstitutionNameAsync(
+                    userId,
+                    connectionId,
+                    institutionName);
+
+            await LoadBankConnectionsAsync();
+
+            institutionMessages[connectionId] =
+                "Institution name successfully retrieved and saved.";
+
+            institutionMessageClasses[connectionId] =
+                "alert-success";
+        }
+        catch (Exception)
+        {
+            institutionMessages[connectionId] =
+                "Unable to retrieve or save the institution name.";
+
+            institutionMessageClasses[connectionId] =
+                "alert-danger";
+        }
+        finally
+        {
+            retrievingInstitutionConnectionId = null;
+        }
+    }
 
 
     public void Dispose()
