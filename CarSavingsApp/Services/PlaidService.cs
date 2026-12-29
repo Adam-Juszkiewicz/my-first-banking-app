@@ -105,4 +105,23 @@ public class PlaidService
         return result;
     }
 
+    public async Task<bool> VerifyItemAsync(string accessToken)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
+
+        var request = new
+        {
+            client_id = _settings.ClientId,
+            secret = _settings.Secret,
+            access_token = accessToken
+        };
+
+        using var response = await _httpClient.PostAsJsonAsync(
+            "/item/get",
+            request);
+
+        return response.IsSuccessStatusCode;
+    }
+
+
 }

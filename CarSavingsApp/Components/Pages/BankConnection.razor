@@ -5,6 +5,7 @@
 @using Microsoft.AspNetCore.Components.Authorization
 @using Microsoft.JSInterop
 @using System.Security.Claims
+@using CarSavingsApp.Models
 
 @attribute [Authorize]
 @implements IDisposable
@@ -12,6 +13,7 @@
 @inject PlaidService PlaidService
 @inject IJSRuntime JS
 @inject AuthenticationStateProvider AuthenticationStateProvider
+@inject BankConnectionService BankConnectionService
 
 <PageTitle>Bank Connection</PageTitle>
 
@@ -47,13 +49,118 @@
         </div>
     }
 </div>
+<div class="mt-4">
+
+    <h3>Connected Banks (@bankConnections.Count)</h3>
+
+    @if (isLoadingConnections)
+    {
+        <p>Loading bank connections...</p>
+    }
+    else if (!string.IsNullOrEmpty(connectionLoadError))
+    {
+        <div class="alert alert-danger">
+            @connectionLoadError
+        </div>
+    }
+    else if (bankConnections.Count == 0)
+    {
+        <div class="alert alert-info">
+            You haven't connected any bank accounts yet.
+        </div>
+    }
+    else
+    {
+        @foreach (var connection in bankConnections)
+        {
+            <div class="card p-3 mb-3">
+
+                <h5>
+                    @(connection.InstitutionName
+                        ?? $"Bank Connection #{connection.Id}")
+                </h5>
+
+                <p class="mb-2">
+                    Connected:
+                    @connection.CreatedAt.ToString(
+                        "yyyy-MM-dd HH:mm") UTC
+                </p>
+
+                <div>
+                    @if (connection.IsActive)
+                    {
+                        <span class="badge bg-success">
+                            Active
+                        </span>
+                    }
+                    else
+                    {
+                        <span class="badge bg-secondary">
+                            Inactive
+                        </span>
+                    }
+                </div>
+
+                <div class="mt-3">
+
+                    <button class="btn btn-outline-primary btn-sm"
+                            disabled="@(verifyingConnectionId.HasValue
+                                || !connection.IsActive)"
+                            @onclick="() => VerifyBankConnectionAsync(connection.Id)">
+
+                        @(verifyingConnectionId == connection.Id
+                            ? "Verifying..."
+                            : "Verify Connection")
+
+                    </button>
+
+                </div>
+
+                @if (connectionVerificationResults.TryGetValue(
+                    connection.Id, out var verified))
+                {
+                    @if (verified)
+                    {
+                        <div class="alert alert-success mt-3 mb-0">
+                            Saved token decrypted and verified with Plaid!
+                        </div>
+                    }
+                    else
+                    {
+                        <div class="alert alert-danger mt-3 mb-0">
+                            Unable to verify this bank connection.
+                        </div>
+                    }
+                }
+
+            </div>
+        }
+
+    }
+
+</div>
+
 
 @code {
     private bool isLoading;
     private bool isLinkLoading;
+    private bool isProcessingToken;
 
     private string statusMessage = string.Empty;
     private string statusClass = string.Empty;
+
+    private List<BankConnectionSummary> bankConnections = new();
+
+    private bool isLoadingConnections = true;
+
+    private string connectionLoadError = string.Empty;
+
+    private int? verifyingConnectionId;
+
+    private Dictionary<int, bool> connectionVerificationResults
+        = new();
+
+
 
     private DotNetObjectReference<BankConnection>? dotNetHelper;
 
@@ -138,8 +245,28 @@
     [JSInvokable]
     public async Task OnPlaidSuccess(string publicToken)
     {
+        if (!isLinkLoading || isProcessingToken)
+        {
+            return;
+        }
+
+        isProcessingToken = true;
+
         try
         {
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var userId = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (authState.User.Identity?.IsAuthenticated != true ||
+                string.IsNullOrWhiteSpace(userId))
+            {
+                throw new InvalidOperationException(
+                    "Unable to identify the current user.");
+            }
+
             statusMessage = "Exchanging public token...";
             statusClass = "alert-info";
 
@@ -148,30 +275,45 @@
             var tokenResponse = await PlaidService
                 .ExchangePublicTokenAsync(publicToken);
 
+            statusMessage = "Securely saving bank connection...";
+
+            await InvokeAsync(StateHasChanged);
+
+            await BankConnectionService.SaveBankConnectionAsync(
+                userId,
+                tokenResponse.ItemId,
+                tokenResponse.AccessToken);
+            await LoadBankConnectionsAsync();
+
             statusMessage =
-                "Bank authorization and access token exchange successful!";
+                "Bank account successfully connected and securely saved!";
 
             statusClass = "alert-success";
         }
         catch (Exception)
         {
             statusMessage =
-                "Bank authorization succeeded, but token exchange failed.";
+                "Unable to complete or save the bank connection.";
 
             statusClass = "alert-danger";
         }
         finally
         {
+            isProcessingToken = false;
             isLinkLoading = false;
 
             await InvokeAsync(StateHasChanged);
         }
     }
 
-
     [JSInvokable]
     public async Task OnPlaidExit()
     {
+        if (isProcessingToken || !isLinkLoading)
+        {
+            return;
+        }
+
         isLinkLoading = false;
 
         statusMessage = "Plaid Link was closed.";
@@ -179,6 +321,94 @@
 
         await InvokeAsync(StateHasChanged);
     }
+
+    protected override async Task OnInitializedAsync()
+    {
+        await LoadBankConnectionsAsync();
+    }
+
+    private async Task LoadBankConnectionsAsync()
+    {
+        isLoadingConnections = true;
+        connectionLoadError = string.Empty;
+
+        try
+        {
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var userId = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (authState.User.Identity?.IsAuthenticated != true ||
+                string.IsNullOrWhiteSpace(userId))
+            {
+                throw new InvalidOperationException(
+                    "Unable to identify the current user.");
+            }
+
+            bankConnections = await BankConnectionService
+                .GetBankConnectionsAsync(userId);
+        }
+        catch (Exception)
+        {
+            bankConnections.Clear();
+
+            connectionLoadError =
+                "Unable to load saved bank connections.";
+        }
+        finally
+        {
+            isLoadingConnections = false;
+        }
+    }
+
+    private async Task VerifyBankConnectionAsync(int connectionId)
+    {
+        if (verifyingConnectionId.HasValue)
+        {
+            return;
+        }
+
+        verifyingConnectionId = connectionId;
+
+        connectionVerificationResults.Remove(connectionId);
+
+        try
+        {
+            var authState = await AuthenticationStateProvider
+                .GetAuthenticationStateAsync();
+
+            var userId = authState.User
+                .FindFirst(ClaimTypes.NameIdentifier)?.Value;
+
+            if (authState.User.Identity?.IsAuthenticated != true ||
+                string.IsNullOrWhiteSpace(userId))
+            {
+                throw new InvalidOperationException(
+                    "Unable to identify the current user.");
+            }
+
+            var accessToken = await BankConnectionService
+                .GetAccessTokenAsync(userId, connectionId);
+
+            bool success = await PlaidService
+                .VerifyItemAsync(accessToken);
+
+            connectionVerificationResults[connectionId] = success;
+        }
+        catch (Exception)
+        {
+            connectionVerificationResults[connectionId] = false;
+        }
+        finally
+        {
+            verifyingConnectionId = null;
+        }
+    }
+
+
+
 
     public void Dispose()
     {

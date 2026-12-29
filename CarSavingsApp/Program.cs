@@ -6,8 +6,37 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using CarSavingsApp.Models;
 using CarSavingsApp.Services;
+using Microsoft.AspNetCore.DataProtection;
 
 var builder = WebApplication.CreateBuilder(args);
+// Configure persistent encryption keys
+var keyDirectory = Path.Combine(
+    Environment.GetFolderPath(
+        Environment.SpecialFolder.LocalApplicationData),
+    "CarSavingsApp",
+    "DataProtectionKeys");
+
+Directory.CreateDirectory(keyDirectory);
+
+var dataProtection = builder.Services.AddDataProtection()
+    .SetApplicationName("CarSavingsApp")
+    .PersistKeysToFileSystem(
+        new DirectoryInfo(keyDirectory));
+
+if (OperatingSystem.IsWindows())
+{
+    dataProtection.ProtectKeysWithDpapi();
+}
+else
+{
+    throw new PlatformNotSupportedException(
+        "Configure secure key protection for this platform.");
+}
+
+// Register token encryption service
+builder.Services.AddSingleton<TokenEncryptionService>();
+// Register bank connection storage service
+builder.Services.AddScoped<BankConnectionService>();
 
 // Configure Plaid API settings
 builder.Services.Configure<PlaidSettings>(
@@ -38,8 +67,9 @@ builder.Services.AddAuthentication(options =>
     .AddIdentityCookies();
 
 var connectionString = builder.Configuration.GetConnectionString("DefaultConnection") ?? throw new InvalidOperationException("Connection string 'DefaultConnection' not found.");
-builder.Services.AddDbContext<ApplicationDbContext>(options =>
-    options.UseSqlServer(connectionString));
+builder.Services.AddDbContextFactory<ApplicationDbContext>(
+    options => options.UseSqlServer(connectionString));
+
 builder.Services.AddDatabaseDeveloperPageExceptionFilter();
 
 builder.Services.AddIdentityCore<ApplicationUser>(options =>
